@@ -1,7 +1,7 @@
 #!/bin/bash
 # 角色機入門包：第一次安裝和之後更新都跑這支
 # 用法：bash 安裝.sh --稱呼 "你要 AI 怎麼叫你" [--資料夾 "工作資料夾路徑"]
-# 會動到的只有：~/.claude/CLAUDE.md 裡標記的那一段、~/.claude/settings.json 加掛檢查、工作資料夾裡缺的檔案
+# 會動到的只有：~/.claude/CLAUDE.md 裡標記的那一段、~/.claude/settings.json 掛上或撤掉檢查、工作資料夾裡缺的檔案
 # 不會動：你原本的規則、原本的設定、已經長出規則的規格、筆記本、日誌
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -33,21 +33,35 @@ fi
 
 # 1. 程式：有變才換，舊的留備份
 # 選裝.txt 列的是選裝：裝過的照舊更新；沒裝過也沒判斷過的先不裝，最後列出來給跑這支的 Claude 判斷
+# 選裝名稱跟程式檔名不一樣的，在 opt_name 對應（只有規則、沒有程式的選裝，像「沒照做寫檢討」，在迴圈後面補進還沒判斷清單）
 D=$(date +%Y-%m-%d); n=0
 YES="$HOME/.claude/角色機_要裝.txt"; NO="$HOME/.claude/角色機_不要裝.txt"; touch "$YES" "$NO"
 OPT=$(grep -v '^#' "$HERE/選裝.txt" 2>/dev/null | cut -f1); PENDING=""
-for f in 開工.py 收工.py 記進度.sh 加規則.sh 取名.py 這輪.py 標題檢查.py 講中文檢查.py 主線符號.py 開桌面視窗.sh; do
-  dst="$HOME/.claude/hooks/角色機/$f"; k="${f%.*}"
+opt_name() { case "$1" in 討論守門) echo 討論模式 ;; 固定開頭檢查) echo 固定開頭 ;; *) echo "$1" ;; esac; }
+for f in 開工.py 收工.py 記進度.sh 加規則.sh 取名.py 這輪.py 提醒.py 標題檢查.py 講中文檢查.py 主線符號.py 開桌面視窗.sh 討論守門.py 固定開頭檢查.py; do
+  dst="$HOME/.claude/hooks/角色機/$f"; k=$(opt_name "${f%.*}")
   grep -qxF "$k" "$NO" && continue
   if echo "$OPT" | grep -qxF "$k" && ! grep -qxF "$k" "$YES"; then
     if [ -f "$dst" ]; then echo "$k" >> "$YES"; else PENDING="$PENDING
 $k"; continue; fi
   fi
   if [ ! -f "$dst" ] || ! cmp -s "$HERE/程式/$f" "$dst"; then
-    [ -f "$dst" ] && cp "$dst" "$dst.bak-$D"
+    [ -f "$dst" ] && [ ! -e "${dst}.bak-${D}" ] && cp "$dst" "${dst}.bak-${D}"  # 同一天已有備份就不再寫，第一份才是改之前的
     cp "$HERE/程式/$f" "$dst"; chmod +x "$dst"; n=$((n+1)); echo "更新：$f"
   fi
 done
+# 還沒判斷的選裝：選裝.txt 有、兩份清單都沒有的（只有規則的選裝也會列進來）
+while IFS= read -r k; do
+  [ -n "$k" ] || continue
+  grep -qxF "$k" "$YES" && continue; grep -qxF "$k" "$NO" && continue
+  printf '%s\n' "$PENDING" | grep -qxF "$k" && continue
+  PENDING="$PENDING
+$k"
+done <<< "$OPT"
+# 說明檔：加檢查之前讀
+if [ ! -f "$HOME/.claude/hooks/角色機/加檢查.md" ] || ! cmp -s "$HERE/程式/加檢查.md" "$HOME/.claude/hooks/角色機/加檢查.md"; then
+  cp "$HERE/程式/加檢查.md" "$HOME/.claude/hooks/角色機/加檢查.md"; n=$((n+1)); echo "更新：加檢查.md"
+fi
 for f in 收工.md 新專長.md 開張.md 收技能.md 收.md; do
   dst="$HOME/.claude/commands/$f"
   if [ ! -f "$dst" ] || ! cmp -s "$HERE/程式/$f" "$dst"; then
@@ -75,7 +89,7 @@ cp "$HERE/彎路清單.md" "$ROOT/彎路清單.md"
 import datetime, json, os, shutil, sys
 home, py, here, boss, root = sys.argv[1:]
 day = datetime.date.today().isoformat()
-json.dump({"boss": boss, "root": root}, open(f"{home}/.claude/角色機設定.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+json.dump({"boss": boss, "root": root, "pack": here}, open(f"{home}/.claude/角色機設定.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 p = f"{home}/.claude/settings.json"
 s = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
@@ -83,35 +97,82 @@ add = 0
 no = set(l.strip() for l in open(f"{home}/.claude/角色機_不要裝.txt", encoding="utf-8") if l.strip())
 ok = set(l.strip() for l in open(f"{home}/.claude/角色機_要裝.txt", encoding="utf-8") if l.strip())
 opt = set(l.split("\t")[0] for l in open(f"{here}/選裝.txt", encoding="utf-8") if l.strip() and not l.startswith("#"))
-for ev, name, sec in (("SessionStart", "開工.py", 15), ("Stop", "收工.py", 15), ("Stop", "標題檢查.py", 15),
-                      ("Stop", "講中文檢查.py", 15), ("Stop", "主線符號.py", 15)):
-    k = name[:-3]
+
+def ours(h, name):
+    """這個檢查是不是入門包的 <name>：看腳本路徑，不看 python3 在哪（換過 python3 路徑也認得）"""
+    return f'/hooks/角色機/{name}"' in h.get("command", "")
+
+
+def unhook(ev, name):
+    """只拿掉入門包那一支，同一組裡使用者自己的檢查留著；整組空了才拿掉那組。回傳拿掉幾支"""
+    items = s.get("hooks", {}).get(ev, [])
+    n, keep = 0, []
+    for it in items:
+        hs = it.get("hooks", [])
+        rest = [h for h in hs if not ours(h, name)]
+        n += len(hs) - len(rest)
+        if rest:
+            keep.append({**it, "hooks": rest})
+        elif not hs:
+            keep.append(it)
+    if n:
+        if keep:
+            s["hooks"][ev] = keep
+        else:
+            del s["hooks"][ev]
+    return n
+
+# （時間點、程式、秒數、只看哪些工具、選裝名稱）
+HOOKS = (("SessionStart", "開工.py", 15, None, "開工"), ("UserPromptSubmit", "提醒.py", 10, None, "提醒"),
+         ("PreToolUse", "討論守門.py", 10, "Edit|Write|NotebookEdit", "討論模式"),
+         ("Stop", "收工.py", 15, None, "收工"), ("Stop", "標題檢查.py", 15, None, "標題檢查"),
+         ("Stop", "講中文檢查.py", 15, None, "講中文檢查"), ("Stop", "主線符號.py", 15, None, "主線符號"),
+         ("Stop", "固定開頭檢查.py", 15, None, "固定開頭"))
+off = 0
+for ev, name, sec, matcher, k in HOOKS:
     if k in no or (k in opt and k not in ok):
+        off += unhook(ev, name)  # 寫進不要裝、或還沒決定要裝：之前掛過的撤掉，程式留著
         continue
     cmd = f'"{py}" "{home}/.claude/hooks/角色機/{name}"'
     items = s.setdefault("hooks", {}).setdefault(ev, [])
-    if not any(h.get("command") == cmd for it in items for h in it.get("hooks", [])):
-        items.append({"hooks": [{"type": "command", "command": cmd, "timeout": sec}]}); add += 1
-# 2026/11/26 拿掉的檢查：舊版裝過的，從設定撤掉，程式改名留著不刪
+    mine = [h for it in items for h in it.get("hooks", []) if ours(h, name)]
+    if mine:
+        for h in mine:  # 已經掛了：python3 路徑換過就改成新的，不另外再掛一份
+            if h.get("command") != cmd:
+                h["command"] = cmd; add += 1
+        if len(mine) > 1:  # 之前重複掛的，只留一份
+            add += unhook(ev, name)
+            items = s.setdefault("hooks", {}).setdefault(ev, [])
+            mine = []
+    if not mine:
+        it = {"hooks": [{"type": "command", "command": cmd, "timeout": sec}]}
+        if matcher:
+            it = {"matcher": matcher, **it}
+        items.append(it); add += 1
+if off:
+    print(f"撤掉不要裝的檢查：{off} 支")
+# 2026/11/26 拿掉的檢查：舊版裝過的，從設定撤掉（只拿那一支，同組別的檢查留著），程式改名留著不刪
 gone = 0
 for ev, name in (("Stop", "沒找到要再試.py"), ("PreToolUse", "互動頁要有開關.py")):
-    cmd = f'"{py}" "{home}/.claude/hooks/角色機/{name}"'
-    items = s.get("hooks", {}).get(ev, [])
-    keep = [it for it in items if not any(name in h.get("command", "") and "/hooks/角色機/" in h.get("command", "") for h in it.get("hooks", []))]
-    if len(keep) != len(items):
-        s["hooks"][ev] = keep; gone += 1
+    gone += unhook(ev, name)
     f = f"{home}/.claude/hooks/角色機/{name}"
     if os.path.exists(f):
         os.rename(f, f"{f}.停用-{day}")
 if gone:
     print(f"撤掉舊檢查：{gone} 支")
-if add or gone:
-    if os.path.exists(p):
+if add or gone or off:
+    if os.path.exists(p) and not os.path.exists(f"{p}.bak-{day}"):  # 同一天已有備份就不再寫
         shutil.copy(p, f"{p}.bak-{day}")
     json.dump(s, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 
 A, B = "<!-- 角色機規則開始：這段由安裝程式更新，要加自己的規則請寫在這段外面 -->", "<!-- 角色機規則結束 -->"
-rule = open(f"{here}/規則範本.md", encoding="utf-8").read().replace("老闆", boss).strip()
+rule = open(f"{here}/規則範本.md", encoding="utf-8").read()
+# 選裝的規則：<!--選裝:名稱--> 開了留前半；沒開留 <!--否則--> 後半，沒有否則就整段拿掉
+import re
+rule = re.sub(r"^<!--選裝:(.+?)-->\n(.*?)(?:^<!--否則-->\n(.*?))?^<!--/選裝-->\n?",
+              lambda m: m.group(2) if (m.group(1) in ok and m.group(1) not in no) else (m.group(3) or ""),
+              rule, flags=re.M | re.S)
+rule = rule.replace("<入門包位置>", here).replace("老闆", boss).strip()
 rule += f"\n\n> 規格和指令裡寫的「老闆」，就是{boss}。"
 block = f"{A}\n{rule}\n{B}"
 p = f"{home}/.claude/CLAUDE.md"
@@ -121,7 +182,7 @@ if A in old and B in old:
 else:
     new = (old.rstrip() + "\n\n" if old.strip() else "") + block + "\n"
 if new != old:
-    if old:
+    if old and not os.path.exists(f"{p}.bak-{day}"):  # 同一天已有備份就不再寫
         shutil.copy(p, f"{p}.bak-{day}")
     open(p, "w", encoding="utf-8").write(new)
     print("全域規則已更新")
@@ -133,8 +194,8 @@ PENDING=$(echo "$PENDING" | sed '/^$/d')
 if [ -n "$PENDING" ]; then
   echo ""
   echo "有選裝功能還沒判斷，先沒裝："
-  while IFS= read -r k; do grep -F "$k	" "$HERE/選裝.txt" | head -1 | awk -F'\t' '{print "- "$1"："$2"（"$3"）"($4 ~ /^要問/ ? "【要先問使用者】" : "")}'; done <<< "$PENDING"
-  echo "給跑這支的 Claude：標【要先問使用者】的，照 README「選裝引導」用白話問他要不要，要的話一步步帶他設定；其他的照「什麼情況才裝」自己判斷，看不出來就問一句。"
-  echo "要裝的寫進 $YES，不裝的寫進 $NO，一行一個名稱，再跑一次這支。"
+  while IFS= read -r k; do grep -F "$k	" "$HERE/選裝.txt" | head -1 | awk -F'\t' '{print "- "$1"："$2"（"$3"）"($4 ~ /^要問/ ? "【要先問使用者】" : "")}' | sed "s/老闆/${BOSS}/g"; done <<< "$PENDING"
+  echo "給跑這支的 Claude：標【要先問使用者】的，照 README「選裝引導」用白話問他要不要（討論模式、沒照做寫檢討、固定開頭三個合成一題問），要的話一步步帶他設定；其他的照「什麼情況才裝」自己判斷，看不出來就問一句。"
+  echo "要裝的寫進 ${YES}，不裝的寫進 ${NO}，一行一個完整名稱（不是編號），另一份有同名的要刪掉，再跑一次這支。"
 fi
 echo "重開 Claude 或開新視窗後生效。"

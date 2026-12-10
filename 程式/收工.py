@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-# 收工自動跑，三項檢查，每項最多擋一次：
-# 1. 筆記本太長 2. 老闆做了決定卻沒寫下來 3. 有產出卻沒記日誌
+# 收工自動跑，四項檢查：
+# 1. 筆記本太長（擋一次） 2. 規格太長（只看這輪讀過、改過的規格；不擋，下一句提醒，老闆說好才搬）
+# 3. 老闆做了決定卻沒寫下來（不擋：觸發字很寬、常誤中，改存 state/待提醒/，老闆下一句話進來時由 提醒.py 提醒一次）
+# 4. 有產出卻沒記日誌（擋一次）
+# 1、4 看的是檔案大小和工具動作，所以照舊擋；3 是看老闆講的字，只提醒；2 要搬很多東西，不能叫 AI 自己動手，只提醒。
 # 排程自動跑的視窗不擋。關掉：刪 ~/.claude/settings.json 裡指向這支的那一段
-import datetime, glob, json, os, re, sys
+import datetime, glob, hashlib, json, os, re, sys
 
 HOOKS = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HOOKS, "state")
 LIMIT = 10000  # 筆記本超過這個字數，新視窗就可能讀不完
+SPEC_LIMIT = 8000  # 規格超過這個字數，每次帶這位都整份讀，太長就漏
 WORK_MIN = 3   # 上次記日誌之後，幾次有產出的動作才擋
 
 DECIDE = re.compile(r"(?<![一確])定|決定|就這樣|以後|不要|別再|改成|改用|換成|規則|記得|一律|都要|不用|用這個|選[A-Za-z0-9一二三四五]|照這樣|取消")
@@ -22,11 +26,40 @@ def block(reason):
 def once(key, value):
     """同一件事只擋一次：value 跟上次一樣就回 False"""
     os.makedirs(STATE, exist_ok=True)
-    f = os.path.join(STATE, re.sub(r"[^0-9A-Za-z_-]", "_", key))
+    f = os.path.join(STATE, hashlib.md5(key.encode("utf-8")).hexdigest())  # 用完整路徑算，不同的檔不會共用同一筆
     if os.path.exists(f) and open(f, encoding="utf-8").read() == value:
         return False
     open(f, "w", encoding="utf-8").write(value)
     return True
+
+def remind(sid, text):
+    try:
+        sys.path.insert(0, HOOKS)
+        import 這輪
+        這輪.remind_add(sid, text)
+    except Exception:
+        pass
+
+
+def specs_touched(path, root):
+    """這一輪讀過、改過的規格（含用 加規則.sh 加規則的），只看這些，不掃全部"""
+    out = set()
+    try:
+        sys.path.insert(0, HOOKS)
+        import 這輪
+        tools = 這輪.turn(這輪.load(path))["tools"]
+    except Exception:
+        return out
+    for tl in tools:
+        i = tl.get("input") or {}
+        p = str(i.get("file_path") or i.get("notebook_path") or "")
+        if p.endswith("/規格.md") and "/角色/" in p:
+            out.add(os.path.realpath(os.path.expanduser(p)))
+        m = re.search(r"加規則\.sh[\"']?\s+[\"']?([^\"'\s]+)", str(i.get("command", "")))
+        if m:
+            out.add(os.path.realpath(os.path.join(root, "角色", m.group(1), "規格.md")))
+    return [f for f in out if os.path.exists(f)]
+
 
 def notebooks(root):
     return glob.glob(os.path.join(root, "*", "筆記", "*.md")) + glob.glob(os.path.join(root, "角色", "*", "規格.md"))
@@ -86,6 +119,13 @@ def main():
                   f"請現在整理：做完的事和舊決定搬到同資料夾的 歷史.md（不刪），筆記本只留手上的事和最近的決定，壓到 8000 字內。"
                   f"整理完直接結束，不用跟 {boss} 提這個檢查。")
 
+    for f in specs_touched(path, root):
+        size = len(open(f, encoding="utf-8").read())
+        if size > SPEC_LIMIT and once(f"spec-{f}", str(size // 1500)):
+            remind(sid, f"{f} 已經 {size} 字，超過 8000 字，每次帶這位都整份讀，太長就漏。"
+                        f"如果{boss}還沒說過要整理：先用一兩句問他要不要照工作資料夾 彎路清單.md 第 27 條，把「做某件事才用到的做法」搬到同一位底下的 做法/<做什麼>.md，"
+                        f"他說好才搬；搬完逐條對過，一條都不能少。他說過不用就忽略這段。")
+
     if last:
         uid, ts, text = last
         if not ASK.search(text) and (DECIDE.search(text) or SHORT_OK.match(text)):
@@ -96,9 +136,8 @@ def main():
             newest = max([os.path.getmtime(f) for f in files] or [0])
             if t and newest < t and once(f"decide-{sid}", uid):
                 short = text if len(text) <= 40 else text[:40] + "…"
-                block(f"{boss} 這次說「{short}」，像是一個決定或同意。寫進這件任務筆記本的「試行中」（附日期），不用問 {boss} 要不要建規則。"
-                      f"事情做完 {boss} 收下、或同一個修正兩件事都出現，才用 加規則.sh 升進那位的規格，收尾講一句「已加規則：…」。"
-                      f"不是決定的話直接結束，不用跟 {boss} 提這個檢查。")
+                remind(sid, f"上一輪{boss}說「{short}」，像是一個決定或同意，但筆記本沒更新。如果是決定：寫進這件任務筆記本的「試行中」（附日期），不用問{boss}要不要建規則；"
+                            f"{boss}說「加規則」才用 加規則.sh 寫進那位的規格。不是決定就忽略這段。")
 
     if work >= WORK_MIN and once(f"log-{sid}", str(work)):
         helper = os.path.join(HOOKS, "記進度.sh")
