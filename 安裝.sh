@@ -68,6 +68,19 @@ for f in 收工.md 新專長.md 開張.md 收技能.md 收.md; do
     cp "$HERE/程式/$f" "$dst"; n=$((n+1)); echo "更新：指令 $f"
   fi
 done
+# 技能：規則健檢（rule-checkup，跟 BridgeCLI 同一份）。有變才換；舊的搬到 ~/.claude/skill-backups/，不放在 skills 裡免得載入兩份
+SK="$HOME/.claude/skills/rule-checkup"; SKSRC="$HERE/技能/rule-checkup"
+if grep -qxF 規則健檢 "$NO"; then
+  [ -d "$SK" ] && "$PY" "$SKSRC/scripts/install.py" --uninstall --dest "$HOME/.claude/skills" >/dev/null && echo "關掉：技能 規則健檢（搬到 ~/.claude/skill-backups/，沒刪）"
+else
+  same=1
+  for x in SKILL.md README.md scripts prompts; do
+    diff -rq -x __pycache__ -x '*.pyc' "$SKSRC/$x" "$SK/$x" >/dev/null 2>&1 || { same=0; break; }
+  done
+  if [ "$same" = 0 ]; then
+    "$PY" "$SKSRC/scripts/install.py" --force --dest "$HOME/.claude/skills" >/dev/null && n=$((n+1)) && echo "更新：技能 規則健檢"
+  fi
+fi
 
 # 2. 工作資料夾：只補缺的，不蓋已經存在的檔案
 mkdir -p "$ROOT/進度日誌"
