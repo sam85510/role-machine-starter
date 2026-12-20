@@ -82,6 +82,15 @@ else
   fi
 fi
 
+# 技能：Widget 製作方法（widget-making，跟 github.com/sam85510/widget-making 同一份）。有變才換；舊的搬到 ~/.claude/skill-backups/
+WM="$HOME/.claude/skills/widget-making"; WMSRC="$HERE/技能/widget-making"
+if grep -qxF Widget製作方法 "$NO" 2>/dev/null; then
+  [ -d "$WM" ] && mkdir -p "$HOME/.claude/skill-backups" && mv "$WM" "$HOME/.claude/skill-backups/widget-making.$(date +%Y%m%d%H%M%S)" && echo "關掉：技能 Widget 製作方法（搬到 ~/.claude/skill-backups/，沒刪）"
+elif ! diff -rq "$WMSRC" "$WM" >/dev/null 2>&1; then
+  [ -d "$WM" ] && mkdir -p "$HOME/.claude/skill-backups" && mv "$WM" "$HOME/.claude/skill-backups/widget-making.$(date +%Y%m%d%H%M%S)"
+  mkdir -p "$HOME/.claude/skills" && cp -R "$WMSRC" "$WM" && n=$((n+1)) && echo "更新：技能 Widget 製作方法"
+fi
+
 # 2. 工作資料夾：只補缺的，不蓋已經存在的檔案
 mkdir -p "$ROOT/進度日誌"
 (cd "$HERE/工作資料夾範本" && find . -type f) | while IFS= read -r f; do
