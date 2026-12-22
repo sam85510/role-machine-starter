@@ -10,15 +10,15 @@ Commands / 指令:
       每個檔在同一個資料夾備份一份 FILE.bak-年月日-時分秒。
   prepare TARGET WORKDIR
       Copy TARGET to WORKDIR/original.md and WORKDIR/.snapshot (only writes inside WORKDIR).
-      Stops if WORKDIR already holds a draft: use a new folder.
-      把要瘦身的檔複製到工作資料夾（只寫工作資料夾）。那裡已經有瘦身稿就停，請換一個新資料夾。
+      Stops if WORKDIR has been used before: use a new folder.
+      把要瘦身的檔複製到工作資料夾（只寫工作資料夾）。那個資料夾用過就停，請換一個新的。
   check   TARGET DRAFT [--moved MOVED] [--snapshot SNAP]
       Line-by-line check: lists original lines found in neither DRAFT (same or
       similar) nor MOVED (word for word). Lines that are only SIMILAR to a draft
       line are listed as pairs: read each pair, a similar line may be another rule.
       It catches lost lines, NOT changed meaning (short lines are skipped). Read-only.
       逐行比對：列出瘦身稿和搬走稿都找不到的原文。只是「相似」的行會一對一對列出來，
-      每一對都要看過（像不代表是同一條）。抓得到漏行，抓不到意思被改（很短的行略過）。只讀。
+      每一對都要看過（長得像不代表是同一條規則）。抓得到漏行，抓不到意思被改（很短的行略過）。只讀。
   diff    TARGET DRAFT
       Show a unified diff of TARGET against DRAFT, to read before approving. Read-only.
       顯示原檔和瘦身稿的差異，換上前給人看。只讀。
@@ -67,7 +67,7 @@ MSG = {
     "need_archive": ("Some text would be lost. Fix the draft, or pass --archive FILE so it is kept there.",
                      "有原文會不見。改好瘦身稿，或加 --archive 檔名 讓它存到封存檔。"),
     "moved_needs_archive": ("--moved needs --archive (where the moved text goes).", "用了 --moved 就要加 --archive（搬走的原文放哪）。"),
-    "workdir_used": ("This work folder already holds a draft. Use a new, empty folder", "這個工作資料夾已經有瘦身稿，請換一個新的空資料夾"),
+    "workdir_used": ("This work folder has been used before. Use a new, empty folder", "這個工作資料夾已經用過，請換一個新的空資料夾"),
     "same_file": ("Two of the files are the same file; one would overwrite the other", "有兩個檔其實是同一個，會互相蓋掉"),
     "gone": ("Removed or changed by someone else since the snapshot, but still in the draft. Take these lines out of the draft, or run prepare again in a new folder:",
              "快照之後，別的對話把這幾行刪掉或改掉了，瘦身稿裡還有。從瘦身稿拿掉，或換一個新資料夾重新 prepare："),
@@ -186,9 +186,20 @@ def gone_lines(snapshot, current, draft):
     return [l for l in snapshot.split("\n") if len(l.strip()) >= 4 and l.strip() not in now and l.strip() in kept]
 
 
+def file_id(p):
+    """Same file, same id: also for links and, on a Mac, for `Notes.md` and `notes.md`."""
+    p = os.path.realpath(os.path.expanduser(p))
+    try:
+        st = os.stat(p)
+        return (st.st_dev, st.st_ino)
+    except OSError:
+        return p
+
+
 def load_set(a):
     target = os.path.abspath(os.path.expanduser(a.target))
-    used = [os.path.realpath(os.path.expanduser(p)) for p in (target, a.draft, a.moved, a.snapshot, getattr(a, "archive", None)) if p]
+    named = (target, a.draft, a.moved, a.snapshot, a.snapshot and a.snapshot + ".before", getattr(a, "archive", None))
+    used = [file_id(p) for p in named if p]
     if len(set(used)) < len(used):
         sys.exit(T("same_file"))
     for p in [target, a.draft] + ([a.moved] if a.moved else []) + ([a.snapshot] if a.snapshot else []):
@@ -259,8 +270,11 @@ def cmd_apply(a):
         print(T("need_archive"))
         return 2
     archived = os.path.abspath(os.path.expanduser(a.archive)) if a.archive else ""
-    if moved.strip() and os.path.exists(archived) and moved.strip() in read(archived):
-        moved = ""  # already archived in an earlier round
+    # already archived in an earlier round? Compare whole lines under this file's own heading:
+    # "do X" is not archived just because the archive says "never do X"
+    block = T("header", date="", name=os.path.basename(target)).split(" / ")[-1] + "\n\n" + moved.strip() + "\n"
+    if moved.strip() and os.path.exists(archived) and block in read(archived) + "\n":
+        moved = ""
     new_text = draft
     if added:
         new_text = draft.rstrip("\n") + "\n" + "\n".join(added) + "\n"
@@ -386,7 +400,7 @@ def cmd_prepare(a):
     if not os.path.isfile(target):
         sys.exit(T("missing_file") + ": " + target)
     wd = os.path.abspath(os.path.expanduser(a.workdir))
-    if any(os.path.exists(os.path.join(wd, f)) for f in ("draft.md", "moved.md")):
+    if any(os.path.exists(os.path.join(wd, f)) for f in ("draft.md", "moved.md", ".snapshot.before")):
         sys.exit(T("workdir_used") + ": " + wd)
     os.makedirs(wd, exist_ok=True)
     shutil.copy2(target, os.path.join(wd, "original.md"))
