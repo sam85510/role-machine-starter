@@ -29,7 +29,8 @@ def main():
     rows = 這輪.load(path)
     if 這輪.opener(rows) != "boss":
         return
-    last = 這輪.turn(rows)["last"]
+    # 收工那一刻，對話紀錄檔不一定寫到最後一則，所以先用 Claude 直接給的那份
+    last = d.get("last_assistant_message") or 這輪.turn(rows)["last"]
     if not last.strip():
         return
     first = next((l for l in last.splitlines() if l.strip()), "")

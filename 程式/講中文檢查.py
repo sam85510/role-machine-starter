@@ -116,10 +116,14 @@ def main():
         said = said_this_turn(d["transcript_path"])
     except Exception:
         return
-    bad = english_lines(said[-1]) if said else []
+    # 收工那一刻，對話紀錄檔不一定寫到最後一則，所以先用 Claude 直接給的那份；沒給才拿紀錄檔的最後一則
+    last = d.get("last_assistant_message") or (said[-1] if said else "")
+    if said and said[-1].strip() == last.strip():
+        said = said[:-1]
+    bad = english_lines(last)
     if not bad:
         mid = []
-        for t in said[:-1]:
+        for t in said:
             mid += english_lines(t)
         if mid and d.get("session_id"):
             try:

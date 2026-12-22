@@ -24,7 +24,9 @@ If `CLAUDE_CONFIG_DIR` is set, it reads that folder instead of `~/.claude`. Ever
 
 ### Install
 
-From the BridgeCLI folder (if you do not have it yet: `git clone https://github.com/sam85510/bridgecli && cd bridgecli`):
+Got it with the role-machine starter pack (角色機入門包)? It is already installed; skip this.
+
+Otherwise, from the BridgeCLI folder (if you do not have it yet: `git clone https://github.com/sam85510/bridgecli && cd bridgecli`):
 
 ```sh
 python3 skills/rule-checkup/scripts/install.py
@@ -47,7 +49,7 @@ python3 ~/.claude/skills/rule-checkup/scripts/measure.py --project "$PWD"
 
 ### Will it change my files?
 
-**No, not unless you say yes to a specific item.** The measurement only reads. When you approve a change, Claude first backs up every file it will touch, next to the file, as `FILE.bak-YYYYMMDD-HHMMSS`. When text is moved out of a file, a line-by-line check flags original lines that are missing from both the new version and the archive. It catches lost lines, not changed meaning, so read the diff before you approve (`apply.py diff <file> <draft>`; Claude shows it to you before swapping in). If lines would be lost and there is no archive file, the swap is refused. Lines another session added in the meantime are kept.
+**No, not unless you say yes to a specific item.** The measurement only reads. When you approve a change, Claude first backs up every file it will touch, next to the file, as `FILE.bak-YYYYMMDD-HHMMSS`. When text is moved out of a file, a line-by-line check flags original lines that are missing from both the new version and the archive, and lists lines that are only similar so they can be read one by one. It catches lost lines, not changed meaning, so read the diff before you approve (`apply.py diff <file> <draft>`; Claude shows it to you before swapping in). If lines would be lost and there is no archive file, the swap is refused. Lines another session added in the meantime are kept.
 
 What it reads stays on your computer, but like anything Claude reads in a session, the report goes to the model you are using.
 
@@ -62,6 +64,8 @@ python3 ~/.claude/skills/rule-checkup/scripts/apply.py restore ~/.claude/CLAUDE.
 `restore` puts back the newest backup (or the one you name). It backs up the current file first, so a restore can be undone too: running `restore` twice without `--at` makes the second one undo the first. Without `--yes` it only shows what it would do. A plugin that was turned off can be turned back on with `/plugin`; a skill moved out of `skills/` can be moved back.
 
 ### Tests
+
+The test file is in the BridgeCLI repository only. From that folder:
 
 ```sh
 python3 skills/rule-checkup/tests/test_rule_checkup.py
@@ -89,7 +93,9 @@ They build a fake home folder in a temporary directory and check that the real `
 
 ### 安裝
 
-在 BridgeCLI 資料夾裡打（還沒有的話先 `git clone https://github.com/sam85510/bridgecli && cd bridgecli`）：
+跟著角色機入門包裝的：已經裝好了，這段跳過。
+
+單獨裝：在 BridgeCLI 資料夾裡打（還沒有的話先 `git clone https://github.com/sam85510/bridgecli && cd bridgecli`）：
 
 ```sh
 python3 skills/rule-checkup/scripts/install.py
@@ -112,7 +118,7 @@ python3 ~/.claude/skills/rule-checkup/scripts/measure.py --project "$PWD"
 
 ### 會不會改我的檔？
 
-**不會，除非你對某一項說好。** 量測只讀。你答應改某一項時，Claude 會先把要動的每個檔備份在原檔旁邊：`檔名.bak-年月日-時分秒`。把段落搬出檔案時，逐行比對會列出新版和封存檔都找不到的原文；它抓得到漏掉的行，抓不到意思被改，換上前請看過差異（`apply.py diff <檔> <瘦身稿>`；Claude 換上前會先給你看）。有原文會不見又沒給封存檔，就不換上。這段時間別的對話新加的行也會保留。
+**不會，除非你對某一項說好。** 量測只讀。你答應改某一項時，Claude 會先把要動的每個檔備份在原檔旁邊：`檔名.bak-年月日-時分秒`。把段落搬出檔案時，逐行比對會列出新版和封存檔都找不到的原文，只是相似的也會一對一對列出來給人看；它抓得到漏掉的行，抓不到意思被改，換上前請看過差異（`apply.py diff <檔> <瘦身稿>`；Claude 換上前會先給你看）。有原文會不見又沒給封存檔，就不換上。這段時間別的對話新加的行也會保留。
 
 讀到的東西留在你的電腦；但跟對話裡 Claude 讀的任何東西一樣，報告會送到你正在用的模型。
 
@@ -127,6 +133,8 @@ python3 ~/.claude/skills/rule-checkup/scripts/apply.py restore ~/.claude/CLAUDE.
 `restore` 會換回最新（或你指定時間）的備份；換之前先備份現在的檔，所以還原也能再還原：不指定時間連打兩次 `restore`，第二次會退回第一次的還原。不加 `--yes` 只顯示會做什麼。關掉的外掛用 `/plugin` 再打開；搬出 `skills/` 的技能搬回去就好。
 
 ### 測試
+
+測試檔只放在 BridgeCLI 倉庫裡。在那個資料夾打：
 
 ```sh
 python3 skills/rule-checkup/tests/test_rule_checkup.py

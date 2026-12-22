@@ -6,7 +6,12 @@ DIR="$1"; [ -d "$DIR" ] || { echo "資料夾不存在：$DIR"; exit 1; }
 CL=$(command -v claude || ls "$HOME/.local/bin/claude" 2>/dev/null || ls "$HOME/.claude/local/claude" 2>/dev/null)
 [ -n "$CL" ] || { echo "找不到 claude 指令：要先裝終端機版 Claude Code"; exit 1; }
 U=$(uuidgen | tr A-Z a-z)
-cd "$DIR" && "$CL" -p "這是新開的視窗，下一則才是交代。只回：收到" --session-id "$U" --model haiku >/dev/null 2>&1 || { echo "建立失敗"; exit 1; }
+cd "$DIR" || { echo "進不去資料夾：$DIR"; exit 1; }
+OUT=$("$CL" -p "這是新開的視窗，下一則才是交代。只回：收到" --session-id "$U" --model haiku 2>&1) || {
+  echo "建立失敗，claude 說：$(printf '%s\n' "$OUT" | tail -n 3)"
+  echo "（講到 login、logged in 就是終端機版還沒登入：請使用者打開終端機輸入 claude 登入一次）"
+  exit 1
+}
 open -g "claude://resume?session=$U"
 sleep 3
 echo "local_$U"

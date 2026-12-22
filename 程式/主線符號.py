@@ -85,7 +85,8 @@ def line_of(name):
         if name and (k in name or name == v):
             return k, v
     for k, v in SYM.items():  # 「上架產品」這種沒編號的寫法
-        if name and k.lstrip("0123456789") in name:
+        rest = k.lstrip("0123456789")  # 資料夾名整個是數字（例 2026）就沒有剩下的字可以比
+        if name and rest and rest in name:
             return k, v
     return None, None
 
@@ -136,7 +137,8 @@ def hook():
             want = f"{sym}{marks or num} {rest}" if (marks or num) else None
             why = "老闆的記號（★△●）要放在號碼的位置，不放號碼"
         else:
-            top = os.path.relpath(me.get("cwd") or "", os.path.expanduser(ROOT)).split(os.sep)[0]
+            cwd = me.get("cwd") or inp.get("cwd") or ""
+            top = os.path.relpath(cwd, os.path.expanduser(ROOT)).split(os.sep)[0] if cwd else ""
             k, v = line_of(top)
             if v:
                 want = f"{v}{marks or next_no(v, allx)} {rest}"
